@@ -1,0 +1,125 @@
+---
+title: "VSL and RAN Behavioral Data"
+author: "Praveen Prem"
+output: html_document
+---
+
+# Behavioral Data: VSL and RAN
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(tidyverse)
+```
+
+## Load data
+
+```{r}
+df <- read_csv("SL_RAN.csv")
+head(df)
+```
+
+## Descriptives and correlations
+
+```{r}
+df %>%
+  summarise(
+    n_VSL        = sum(!is.na(VSLT_final)),
+    VSL_mean_pct = mean(VSLT_final, na.rm = TRUE) * 100,
+    VSL_sd_pct   = sd(VSLT_final, na.rm = TRUE) * 100,
+    n_Digits     = sum(!is.na(RAN_Digits_av)),
+    Digits_mean  = mean(RAN_Digits_av, na.rm = TRUE),
+    Digits_sd    = sd(RAN_Digits_av, na.rm = TRUE),
+    n_Letters    = sum(!is.na(RAN_Letter_av)),
+    Letters_mean = mean(RAN_Letter_av, na.rm = TRUE),
+    Letters_sd   = sd(RAN_Letter_av, na.rm = TRUE),
+    n_Objects    = sum(!is.na(RAN_Objects_av)),
+    Objects_mean = mean(RAN_Objects_av, na.rm = TRUE),
+    Objects_sd   = sd(RAN_Objects_av, na.rm = TRUE)
+  )
+
+# was VSL performance above chance (50%)?
+t.test(df$VSLT_final, mu = 0.5)
+
+# VSL x RAN correlations (Figure 1a), pairwise complete cases
+with(na.omit(df[, c("VSLT_final", "RAN_Digits_av")]),  cor.test(VSLT_final, RAN_Digits_av))
+with(na.omit(df[, c("VSLT_final", "RAN_Letter_av")]),  cor.test(VSLT_final, RAN_Letter_av))
+with(na.omit(df[, c("VSLT_final", "RAN_Objects_av")]), cor.test(VSLT_final, RAN_Objects_av))
+```
+
+## Reshape data to long format
+
+```{r}
+df_long <- df %>%
+  select(VSLT_final, RAN_Digits_av, RAN_Letter_av, RAN_Objects_av) %>%
+  pivot_longer(RAN_Digits_av:RAN_Objects_av, names_to = "RAN_Type", values_to = "RAN_Score") %>%
+  drop_na() %>%
+  mutate(RAN_Type = recode(RAN_Type,
+    RAN_Digits_av  = "RAN Digits",
+    RAN_Letter_av  = "RAN Letters",
+    RAN_Objects_av = "RAN Objects"
+  ))
+```
+
+## Figure 1b: RAN performance by type (violin + box + jitter)
+
+```{r}
+ran_colors <- c("RAN Digits" = "#dd6878", "RAN Letters" = "#13d560", "RAN Objects" = "#5699ec")
+
+ggplot(df_long, aes(x = RAN_Type, y = RAN_Score, fill = RAN_Type)) +
+  geom_violin(alpha = 0.6, color = NA) +
+  geom_boxplot(width = 0.3, outlier.shape = NA, color = "black") +
+  geom_jitter(width = 0.18, size = 1, stroke = 0.6, shape = 21, color = "black") +
+  scale_fill_manual(values = ran_colors) +
+  labs(x = "RAN Type", y = "Average Score", title = "RAN Performance by Type") +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid = element_blank(),
+    axis.text = element_text(face = "bold"),
+    axis.title = element_text(face = "bold"),
+    legend.position = "none"
+  )
+
+ggsave("../figures/figure1b.svg", width = 7, height = 7, units = "in", dpi = 300)
+```
+
+## Figure 1a: VSL score against RAN score by type
+
+```{r}
+dot_colors  <- c("RAN Digits" = "#D6003C", "RAN Letters" = "#5CCB89", "RAN Objects" = "#5596E6")
+line_colors <- c("RAN Digits" = "#A1184F", "RAN Letters" = "#3EAE6E", "RAN Objects" = "#3D7FE0")
+
+digits_fit  <- lm(VSLT_final ~ RAN_Score, data = filter(df_long, RAN_Type == "RAN Digits"))
+letters_fit <- lm(VSLT_final ~ RAN_Score, data = filter(df_long, RAN_Type == "RAN Letters"))
+objects_fit <- lm(VSLT_final ~ RAN_Score, data = filter(df_long, RAN_Type == "RAN Objects"))
+
+ggplot(df_long, aes(x = RAN_Score, y = VSLT_final, color = RAN_Type)) +
+  geom_point(size = 2.5) +
+  geom_abline(intercept = coef(digits_fit)[1],  slope = coef(digits_fit)[2],  color = line_colors["RAN Digits"],  linewidth = 1.5) +
+  geom_abline(intercept = coef(letters_fit)[1], slope = coef(letters_fit)[2], color = line_colors["RAN Letters"], linewidth = 1.5) +
+  geom_abline(intercept = coef(objects_fit)[1], slope = coef(objects_fit)[2], color = line_colors["RAN Objects"], linewidth = 1.5) +
+  scale_color_manual(values = dot_colors, name = NULL) +
+  coord_cartesian(xlim = c(0.5, 5.0), ylim = c(0.28, 1.08), expand = FALSE) +
+  scale_x_continuous(breaks = 1:4) +
+  scale_y_continuous(breaks = seq(0.4, 1.0, 0.2), labels = c(".4", ".6", ".8", "1.0")) +
+  labs(x = "Average RAN Score", y = "Average VSL Testing Score") +
+  theme_minimal(base_size = 11) +
+  theme(
+    aspect.ratio = 1,
+    panel.grid = element_blank(),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 2),
+    axis.ticks = element_line(color = "black", linewidth = 1),
+    axis.ticks.length = unit(4, "pt"),
+    axis.text = element_text(face = "bold", color = "black"),
+    axis.title = element_text(face = "bold"),
+    legend.position = "inside",
+    legend.position.inside = c(0.85, 0.90),
+    legend.title = element_blank(),
+    legend.text = element_text(face = "bold", size = 8),
+    legend.key.size = unit(10, "pt"),
+    legend.background = element_blank(),
+    legend.key = element_blank()
+  ) +
+  guides(color = guide_legend(override.aes = list(size = 2)))
+
+ggsave("../figures/figure1a.svg", width = 7, height = 7, units = "in", dpi = 300)
+```
